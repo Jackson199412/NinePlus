@@ -1,0 +1,165 @@
+name: Build unsigned IPA
+
+# 手动触发：在 GitHub Actions 里用 macOS runner + Xcode 构建未签名 IPA
+# 产物：Actions 运行页 → Artifacts → NineBotPlus-<branch>-unsigned-ipa（zip 内为 .ipa）
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "要构建的分支：main = server 模式；nine-proxy = 双模式"
+        type: choice
+        options:
+          - main
+          - nine-proxy
+        default: main
+      bundle_id:
+        description: "App Bundle ID（需唯一，建议改成你自己的，如 com.yourname.ninebotplus）"
+        type: string
+        required: true
+        default: com.example.NineBotPlus
+      app_group:
+        description: "App Group（必须以 group. 开头）"
+        type: string
+        required: true
+        default: group.com.example.NineBotPlus
+      deployment_target:
+        description: "可选：覆盖最低系统版本（留空沿用工程设定 26.5）"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # 工程要求 IPHONEOS_DEPLOYMENT_TARGET = 26.5，需要带 iOS 26.5+ SDK 的 Xcode。
+    # 如果 macos-26 标签不可用，可在你的 fork 里改成 macos-latest，并确认镜像内 Xcode 版本。
+    runs-on: macos-26
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 1
+
+      - name: Select newest Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -E "iphoneos|iOS" || true
+
+      - name: Apply bundle id and app group
+        shell: bash
+        env:
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          APP_GROUP: ${{ inputs.app_group }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import pathlib
+
+          root = pathlib.Path("mini-ninebot")
+          bundle = os.environ["BUNDLE_ID"].strip()
+          group = os.environ["APP_GROUP"].strip()
+          if not bundle or not group:
+              raise SystemExit("bundle_id 与 app_group 不能为空")
+          if not group.startswith("group."):
+              raise SystemExit("app_group 必须以 group. 开头")
+          if bundle.endswith(".NinebotWidgets"):
+              raise SystemExit("bundle_id 请填主 App 的 ID（不要带 .NinebotWidgets 后缀）")
+
+          old_bundle = "com.example.NineBotPlus"
+          old_group = "group.com.example.NineBotPlus"
+          exts = {".pbxproj", ".entitlements", ".plist", ".swift", ".xcconfig"}
+          changed = []
+          for path in sorted(root.rglob("*")):
+              if not path.is_file() or path.suffix not in exts:
+                  continue
+              original = path.read_text(encoding="utf-8")
+              # 先用占位符替换，避免新值里恰好包含旧值导致二次替换。
+              patched = original.replace(old_group, "@@NINEBOT_APP_GROUP@@")
+              patched = patched.replace(old_bundle, "@@NINEBOT_BUNDLE_ID@@")
+              patched = patched.replace("@@NINEBOT_APP_GROUP@@", group)
+              patched = patched.replace("@@NINEBOT_BUNDLE_ID@@", bundle)
+              if "@@NINEBOT_" in patched:
+                  raise SystemExit(f"unexpected placeholder state in {path}")
+              if patched != original:
+                  path.write_text(patched, encoding="utf-8")
+                  changed.append(str(path))
+
+          print("patched files:")
+          for item in changed:
+              print("  " + item)
+          if len(changed) < 4:
+              raise SystemExit("未找到足够的占位标识符（main 应为 6 个文件，nine-proxy 为 4 个），仓库结构可能已变化")
+          PY
+          echo "---- verify ----"
+          grep -rn "PRODUCT_BUNDLE_IDENTIFIER" mini-ninebot/mini-ninebot.xcodeproj/project.pbxproj | sort -u
+          grep -rn "application-groups" -A2 mini-ninebot/mini-ninebot/mini-ninebot.entitlements mini-ninebot/NinebotWidgets/NinebotWidgets.entitlements
+
+      - name: Build (unsigned)
+        shell: bash
+        env:
+          DEPLOYMENT_TARGET: ${{ inputs.deployment_target }}
+        run: |
+          set -euo pipefail
+          args=(
+            -project mini-ninebot/mini-ninebot.xcodeproj
+            -target mini-ninebot
+            -configuration Release
+            -sdk iphoneos
+            -derivedDataPath build
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+          )
+          if [ -n "${DEPLOYMENT_TARGET}" ]; then
+            args+=("IPHONEOS_DEPLOYMENT_TARGET=${DEPLOYMENT_TARGET}")
+          fi
+          xcodebuild "${args[@]}" build
+
+      - name: Package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "mini-ninebot.app" | head -1)
+          if [ -z "$APP" ]; then
+            echo "未找到 mini-ninebot.app，构建产物如下："
+            find build -maxdepth 5 -name "*.app" -o -maxdepth 5 -name "*.appex" || true
+            exit 1
+          fi
+          echo "APP=$APP"
+          ls -la "$APP"
+          if [ -d "$APP/PlugIns/NinebotWidgets.appex" ]; then
+            echo "widget appex embedded: yes"
+          else
+            echo "::warning::NinebotWidgets.appex 未见嵌入，小组件可能不可用"
+          fi
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          rm -rf out
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry "NineBotPlus-${{ inputs.branch }}-unsigned.ipa" Payload)
+          shasum -a 256 out/*.ipa | tee out/SHA256SUMS.txt
+          unzip -l out/*.ipa | head -25
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NineBotPlus-${{ inputs.branch }}-unsigned-ipa
+          path: |
+            out/*.ipa
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
