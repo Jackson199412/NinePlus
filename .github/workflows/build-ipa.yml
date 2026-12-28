@@ -34,8 +34,9 @@ permissions:
 jobs:
   build:
     # 工程要求 IPHONEOS_DEPLOYMENT_TARGET = 26.5，需要带 iOS 26.5+ SDK 的 Xcode。
-    # 如果 macos-26 标签不可用，可在你的 fork 里改成 macos-latest，并确认镜像内 Xcode 版本。
-    runs-on: macos-26
+    # macOS 26 的 arm64 免费池经常排队超时（15 分钟拿不到机器就 cancelled），
+    # 这里用同镜像的 x64 标签 macos-26-intel；如也不可用再改 macos-latest。
+    runs-on: macos-26-intel
     timeout-minutes: 40
 
     steps:
