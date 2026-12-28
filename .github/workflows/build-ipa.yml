@@ -34,9 +34,14 @@ permissions:
 jobs:
   build:
     # 工程要求 IPHONEOS_DEPLOYMENT_TARGET = 26.5，需要带 iOS 26.5+ SDK 的 Xcode。
-    # macOS 26 的 arm64 免费池经常排队超时（15 分钟拿不到机器就 cancelled），
-    # 这里用同镜像的 x64 标签 macos-26-intel；如也不可用再改 macos-latest。
-    runs-on: macos-26-intel
+    # macOS 免费池经常 15 分钟拿不到机器（job 被 cancelled）。这里同时排三个
+    # macOS 标签，谁先拿到机器谁构建，其余可手动取消；artifact 名带 runner 后缀避免冲突。
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        runner: [macos-26, macos-26-intel, xcode-27]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
 
     steps:
@@ -50,6 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "runner: ${{ matrix.runner }}"
           ls -d /Applications/Xcode*.app
           LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           echo "Using $LATEST"
@@ -158,7 +164,7 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NineBotPlus-${{ inputs.branch }}-unsigned-ipa
+          name: NineBotPlus-${{ inputs.branch }}-unsigned-ipa-${{ matrix.runner }}
           path: |
             out/*.ipa
             out/SHA256SUMS.txt
