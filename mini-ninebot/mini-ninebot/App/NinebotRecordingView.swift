@@ -69,7 +69,6 @@ struct NinebotRecordingView: View {
         }
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(item: $pendingRecord) { record in
             RideAssociationSheet(snapshot: snapshot, record: record) { rideID in
                 var savedRecord = record
@@ -892,7 +891,7 @@ private struct RecordingMetricTile: View {
 private struct RecordingTrackPreview: View {
     var points: [NinebotRideTrackPoint]
     var currentPoint: NinebotRideTrackPoint?
-    @State private var cameraPosition: MapCameraPosition = .automatic
+    @State private var followRegion: MKCoordinateRegion?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -907,33 +906,16 @@ private struct RecordingTrackPreview: View {
             }
 
             ZStack {
-                Map(position: $cameraPosition, interactionModes: []) {
-                    if coordinates.count > 1 {
-                        MapPolyline(coordinates: coordinates)
-                            .stroke(Color.teslaGreen, lineWidth: 4)
-                    }
-
-                    ForEach(Array(sampledCoordinates.enumerated()), id: \.offset) { _, coordinate in
-                        Annotation("轨迹点", coordinate: coordinate) {
-                            Circle()
-                                .fill(Color.teslaGreen)
-                                .frame(width: 5, height: 5)
-                                .overlay {
-                                    Circle()
-                                        .stroke(Color(.systemBackground), lineWidth: 1)
-                                }
-                        }
-                    }
-
-                    if let last = displayCoordinates.last {
-                        Marker("当前位置", systemImage: "location.fill", coordinate: last)
-                            .tint(Color.teslaGreen)
-                    }
-                }
-                .onChange(of: points.count) { _, _ in
+                LegacyMapView(
+                    region: mapRegion,
+                    markers: mapMarkers,
+                    polylines: mapPolylines,
+                    isInteractive: false
+                )
+                .onChange(of: points.count) { _ in
                     followCurrentLocation()
                 }
-                .onChange(of: currentPoint?.id) { _, _ in
+                .onChange(of: currentPoint?.id) { _ in
                     followCurrentLocation()
                 }
                 .onAppear {
@@ -983,17 +965,55 @@ private struct RecordingTrackPreview: View {
         return currentCoordinate.map { [$0] } ?? []
     }
 
+    private var mapRegion: MKCoordinateRegion {
+        if let followRegion { return followRegion }
+        return Self.region(for: displayCoordinates)
+    }
+
+    private var mapMarkers: [LegacyMapMarker] {
+        var items: [LegacyMapMarker] = sampledCoordinates.enumerated().map { index, coordinate in
+            LegacyMapMarker(id: "dot-\(index)", coordinate: coordinate, title: nil, glyph: nil, tint: Color.teslaGreen, style: .dot)
+        }
+        if let last = displayCoordinates.last {
+            items.append(LegacyMapMarker(id: "current", coordinate: last, title: "当前位置", glyph: "location.fill", tint: Color.teslaGreen))
+        }
+        return items
+    }
+
+    private var mapPolylines: [LegacyMapPolyline] {
+        guard coordinates.count > 1 else { return [] }
+        return [LegacyMapPolyline(id: "live", coordinates: coordinates, color: Color.teslaGreen, lineWidth: 4)]
+    }
+
+    private static func region(for coordinates: [CLLocationCoordinate2D]) -> MKCoordinateRegion {
+        guard !coordinates.isEmpty else {
+            return MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
+                span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+            )
+        }
+        let minLatitude = coordinates.map(\.latitude).min() ?? coordinates[0].latitude
+        let maxLatitude = coordinates.map(\.latitude).max() ?? coordinates[0].latitude
+        let minLongitude = coordinates.map(\.longitude).min() ?? coordinates[0].longitude
+        let maxLongitude = coordinates.map(\.longitude).max() ?? coordinates[0].longitude
+        let center = CLLocationCoordinate2D(
+            latitude: (minLatitude + maxLatitude) / 2,
+            longitude: (minLongitude + maxLongitude) / 2
+        )
+        return MKCoordinateRegion(center: center, span: MKCoordinateSpan(
+            latitudeDelta: max((maxLatitude - minLatitude) * 1.5, 0.003),
+            longitudeDelta: max((maxLongitude - minLongitude) * 1.5, 0.003)
+        ))
+    }
+
     private func followCurrentLocation() {
         guard let current = displayCoordinates.last else {
-            cameraPosition = .automatic
+            followRegion = nil
             return
         }
-
-        cameraPosition = .region(
-            MKCoordinateRegion(
-                center: current,
-                span: MKCoordinateSpan(latitudeDelta: 0.003, longitudeDelta: 0.003)
-            )
+        followRegion = MKCoordinateRegion(
+            center: current,
+            span: MKCoordinateSpan(latitudeDelta: 0.003, longitudeDelta: 0.003)
         )
     }
 }
@@ -1198,12 +1218,29 @@ private struct RecordedRideDetailHero: View {
 
 private struct RecordedRideTrackMap: View {
     var record: NinebotRecordedRide
-    @State private var cameraPosition: MapCameraPosition
     @State private var playbackProgress: Double = 1
 
-    init(record: NinebotRecordedRide) {
-        self.record = record
-        _cameraPosition = State(initialValue: .region(Self.region(for: record.recordingCoordinates)))
+    private var mapRegion: MKCoordinateRegion {
+        Self.region(for: record.recordingCoordinates)
+    }
+
+    private var mapMarkers: [LegacyMapMarker] {
+        var items: [LegacyMapMarker] = []
+        if let first = record.recordingCoordinates.first {
+            items.append(LegacyMapMarker(id: "start", coordinate: first, title: "开始", glyph: "play.fill", tint: Color.teslaGreen))
+        }
+        if let last = record.recordingCoordinates.last {
+            items.append(LegacyMapMarker(id: "end", coordinate: last, title: "结束", glyph: "stop.fill", tint: .red))
+        }
+        if let playbackCoordinate {
+            items.append(LegacyMapMarker(id: "playback", coordinate: playbackCoordinate, title: "回放", glyph: "circle.fill", tint: Color.teslaGreen))
+        }
+        return items
+    }
+
+    private var mapPolylines: [LegacyMapPolyline] {
+        guard record.recordingCoordinates.count > 1 else { return [] }
+        return [LegacyMapPolyline(id: "recorded", coordinates: record.recordingCoordinates, color: Color.teslaGreen, lineWidth: 4)]
     }
 
     var body: some View {
@@ -1219,39 +1256,12 @@ private struct RecordedRideTrackMap: View {
             }
 
             ZStack {
-                Map(position: $cameraPosition) {
-                    if record.recordingCoordinates.count > 1 {
-                        MapPolyline(coordinates: record.recordingCoordinates)
-                            .stroke(Color.teslaGreen, lineWidth: 4)
-                    }
-
-                    if let first = record.recordingCoordinates.first {
-                        Marker("开始", systemImage: "play.fill", coordinate: first)
-                            .tint(Color.teslaGreen)
-                    }
-
-                    if let last = record.recordingCoordinates.last {
-                        Marker("结束", systemImage: "stop.fill", coordinate: last)
-                            .tint(.red)
-                    }
-
-                    if let playbackCoordinate {
-                        Annotation("回放", coordinate: playbackCoordinate) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.teslaGreen.opacity(0.18))
-                                    .frame(width: 26, height: 26)
-                                Circle()
-                                    .fill(Color.teslaGreen)
-                                    .frame(width: 12, height: 12)
-                                    .overlay {
-                                        Circle()
-                                            .stroke(Color(.systemBackground), lineWidth: 2)
-                                    }
-                            }
-                        }
-                    }
-                }
+                LegacyMapView(
+                    region: mapRegion,
+                    markers: mapMarkers,
+                    polylines: mapPolylines,
+                    isInteractive: false
+                )
 
                 if record.recordingCoordinates.isEmpty {
                     VStack(spacing: 8) {
@@ -1467,7 +1477,7 @@ private struct RideAssociationSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {

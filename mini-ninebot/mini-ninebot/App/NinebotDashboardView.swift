@@ -108,10 +108,17 @@ struct NinebotDashboardView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 18)
                 }
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.contentOffset.y
-                } action: { _, newValue in
-                    scrollOffset = max(0, newValue)
+                .background(
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: DashboardScrollOffsetKey.self,
+                            value: -geometry.frame(in: .named("dashboardScroll")).minY
+                        )
+                    }
+                )
+                .coordinateSpace(name: "dashboardScroll")
+                .onPreferenceChange(DashboardScrollOffsetKey.self) { value in
+                    scrollOffset = max(0, value)
                 }
                 .simultaneousGesture(pullRefreshGesture)
 
@@ -133,8 +140,6 @@ struct NinebotDashboardView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarHidden(true)
         .animation(.easeInOut(duration: 0.18), value: showsCompactHeader)
         .animation(.easeInOut(duration: 0.18), value: showsRefreshIndicator)
@@ -144,7 +149,7 @@ struct NinebotDashboardView: View {
                 showPullTimestamp(distance: 84, autoDismiss: false)
             }
         }
-        .onChange(of: model.isLoading) { _, isLoading in
+        .onChange(of: model.isLoading) { isLoading in
             if isDashboardRefreshLoading {
                 showPullTimestamp(distance: 84, autoDismiss: false)
             } else if !isLoading {
@@ -161,7 +166,6 @@ struct NinebotDashboardView: View {
             ) { sn in
                 model.selectVehicle(sn: sn)
             }
-            .presentationDetents([.medium, .large])
         }
     }
 
@@ -597,7 +601,7 @@ private struct BatteryChemistrySettingsCard: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(Color.teslaHairline, lineWidth: 1)
         }
-        .onChange(of: chemistry) { _, value in
+        .onChange(of: chemistry) { value in
             if let value {
                 selection = value.configured
                 nominalVoltageInput = Self.inputText(value.nominalVoltage)
@@ -776,11 +780,13 @@ private struct BatteryHistoryTrendCard: View {
             if samples.count >= 2 {
                 BatteryHistoryLineChart(samples: samples, height: chartHeight)
             } else {
-                ContentUnavailableView {
+                VStack(spacing: 8) {
                     Label("等待趋势数据", systemImage: "chart.xyaxis.line")
-                } description: {
                     Text("刷新车况后会记录电量与行程变化")
                 }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
                 .frame(height: chartHeight)
             }
         }
@@ -1025,7 +1031,7 @@ private struct NinebotVehicleMapView: View {
     var coordinate: CLLocationCoordinate2D
     var isLoading: Bool
     var onRingBell: () -> Void
-    @State private var cameraPosition: MapCameraPosition
+    @State private var region: MKCoordinateRegion
     @StateObject private var userLocationProvider = VehicleMapUserLocationProvider()
 
     init(
@@ -1040,20 +1046,16 @@ private struct NinebotVehicleMapView: View {
         self.coordinate = coordinate
         self.isLoading = isLoading
         self.onRingBell = onRingBell
-        _cameraPosition = State(initialValue: .region(Self.region(for: coordinate)))
+        _region = State(initialValue: Self.region(for: coordinate))
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Map(position: $cameraPosition) {
-                Marker(snapshot.vehicle.name, coordinate: coordinate)
-                    .tint(Color.teslaGreen)
-
-                if let userCoordinate = userLocationProvider.coordinate {
-                    Marker("我的位置", systemImage: "location.fill", coordinate: userCoordinate)
-                        .tint(.blue)
-                }
-            }
+            LegacyMapView(
+                region: region,
+                markers: vehicleMapMarkers,
+                isInteractive: true
+            )
             .ignoresSafeArea(edges: .bottom)
 
             VStack(alignment: .leading, spacing: 14) {
@@ -1119,7 +1121,7 @@ private struct NinebotVehicleMapView: View {
         .onDisappear {
             userLocationProvider.stop()
         }
-        .onChange(of: userLocationProvider.locationVersion) { _, _ in
+        .onChange(of: userLocationProvider.locationVersion) { _ in
             fitVisibleRegion()
         }
     }
@@ -1131,9 +1133,19 @@ private struct NinebotVehicleMapView: View {
         return address
     }
 
+    private var vehicleMapMarkers: [LegacyMapMarker] {
+        var items: [LegacyMapMarker] = [
+            LegacyMapMarker(id: "vehicle", coordinate: coordinate, title: snapshot.vehicle.name, glyph: "scooter", tint: Color.teslaGreen)
+        ]
+        if let userCoordinate = userLocationProvider.coordinate {
+            items.append(LegacyMapMarker(id: "user", coordinate: userCoordinate, title: "我的位置", glyph: "location.fill", tint: .blue))
+        }
+        return items
+    }
+
     private func openInAppleMaps() {
-        let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        let mapItem = MKMapItem(location: location, address: nil)
+        let placemark = MKPlacemark(coordinate: coordinate)
+        let mapItem = MKMapItem(placemark: placemark)
         mapItem.name = snapshot.vehicle.name
         mapItem.openInMaps()
     }
@@ -1151,11 +1163,11 @@ private struct NinebotVehicleMapView: View {
 
     private func fitVisibleRegion() {
         guard let userCoordinate = userLocationProvider.coordinate else {
-            cameraPosition = .region(Self.region(for: coordinate))
+            region = Self.region(for: coordinate)
             return
         }
 
-        cameraPosition = .region(Self.region(for: [coordinate, userCoordinate]))
+        region = Self.region(for: [coordinate, userCoordinate])
     }
 
     private static func region(for coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
@@ -1455,7 +1467,7 @@ private struct VehiclePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(accountGroups) { group in
@@ -2195,13 +2207,7 @@ private struct VehicleLocationSummaryCard: View {
             }
             .frame(maxWidth: .infinity)
             .frame(maxHeight: .infinity)
-            .clipShape(UnevenRoundedRectangle(
-                topLeadingRadius: 18,
-                bottomLeadingRadius: 24,
-                bottomTrailingRadius: 24,
-                topTrailingRadius: 18,
-                style: .continuous
-            ))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .capturePrivacyProtected(
                 isEnabled: isCapturePrivacyEnabled,
                 isObscured: isCapturePrivacyObscured,
@@ -2244,18 +2250,15 @@ private struct VehicleLocationSummaryCard: View {
 
 private struct VehicleLocationPreviewMap: View {
     var coordinate: CLLocationCoordinate2D
-    @State private var cameraPosition: MapCameraPosition
-
-    init(coordinate: CLLocationCoordinate2D) {
-        self.coordinate = coordinate
-        _cameraPosition = State(initialValue: .region(Self.region(for: coordinate)))
-    }
 
     var body: some View {
-        Map(position: $cameraPosition) {
-            Marker("车辆", systemImage: "scooter", coordinate: coordinate)
-                .tint(Color.teslaGreen)
-        }
+        LegacyMapView(
+            region: Self.region(for: coordinate),
+            markers: [
+                LegacyMapMarker(id: "vehicle", coordinate: coordinate, title: "车辆", glyph: "scooter", tint: Color.teslaGreen)
+            ],
+            isInteractive: false
+        )
         .allowsHitTesting(false)
     }
 
@@ -4093,7 +4096,7 @@ private struct RideListSection: View {
                 }
             }
         }
-        .onChange(of: selectedMonth) { _, _ in
+        .onChange(of: selectedMonth) { _ in
             visibleLimit = 30
         }
     }
@@ -4338,11 +4341,20 @@ private struct RideDetailHero: View {
 
 private struct RideTrackMapPanel: View {
     var record: NinebotRecordedRide
-    @State private var cameraPosition: MapCameraPosition
 
-    init(record: NinebotRecordedRide) {
-        self.record = record
-        _cameraPosition = State(initialValue: .region(Self.region(for: record.speedTrackCoordinates)))
+    private var mapRegion: MKCoordinateRegion {
+        Self.region(for: record.speedTrackCoordinates)
+    }
+
+    private var mapMarkers: [LegacyMapMarker] {
+        guard let maxSpeedPoint = record.maxSpeedTrackPoint else { return [] }
+        return [LegacyMapMarker(id: "max", coordinate: maxSpeedPoint.coordinate, title: "最快", glyph: "bolt.fill", tint: .orange)]
+    }
+
+    private var mapPolylines: [LegacyMapPolyline] {
+        record.speedTrackSegments.map { segment in
+            LegacyMapPolyline(id: segment.id, coordinates: segment.coordinates, color: segment.color, lineWidth: 5)
+        }
     }
 
     var body: some View {
@@ -4365,18 +4377,12 @@ private struct RideTrackMapPanel: View {
                     .foregroundStyle(Color.teslaGreen)
             }
 
-            Map(position: $cameraPosition) {
-                ForEach(record.speedTrackSegments) { segment in
-                    MapPolyline(coordinates: segment.coordinates)
-                        .stroke(segment.color, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                }
-
-                if let maxSpeedPoint = record.maxSpeedTrackPoint {
-                    Annotation("最快", coordinate: maxSpeedPoint.coordinate) {
-                        TrackMaxSpeedBadge(speed: maxSpeedPoint.speedKmh)
-                    }
-                }
-            }
+            LegacyMapView(
+                region: mapRegion,
+                markers: mapMarkers,
+                polylines: mapPolylines,
+                isInteractive: false
+            )
             .frame(height: 240)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
@@ -4427,11 +4433,20 @@ private struct RideTrackMapPanel: View {
 
 private struct InterfaceRideTrackMapPanel: View {
     var points: [NinebotInterfaceTrackPoint]
-    @State private var cameraPosition: MapCameraPosition
 
-    init(points: [NinebotInterfaceTrackPoint]) {
-        self.points = points
-        _cameraPosition = State(initialValue: .region(Self.region(for: points.map(\.coordinate))))
+    private var mapRegion: MKCoordinateRegion {
+        Self.region(for: points.map(\.coordinate))
+    }
+
+    private var mapMarkers: [LegacyMapMarker] {
+        guard let maxSpeedPoint else { return [] }
+        return [LegacyMapMarker(id: "max", coordinate: maxSpeedPoint.coordinate, title: "最快", glyph: "bolt.fill", tint: .orange)]
+    }
+
+    private var mapPolylines: [LegacyMapPolyline] {
+        speedSegments.map { segment in
+            LegacyMapPolyline(id: segment.id, coordinates: segment.coordinates, color: segment.color, lineWidth: 5)
+        }
     }
 
     var body: some View {
@@ -4440,18 +4455,12 @@ private struct InterfaceRideTrackMapPanel: View {
                 .font(.headline)
                 .foregroundStyle(Color.teslaPrimaryText)
 
-            Map(position: $cameraPosition) {
-                ForEach(speedSegments) { segment in
-                    MapPolyline(coordinates: segment.coordinates)
-                        .stroke(segment.color, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                }
-
-                if let maxSpeedPoint {
-                    Annotation("最快", coordinate: maxSpeedPoint.coordinate) {
-                        TrackMaxSpeedBadge(speed: maxSpeedPoint.speedKmh)
-                    }
-                }
-            }
+            LegacyMapView(
+                region: mapRegion,
+                markers: mapMarkers,
+                polylines: mapPolylines,
+                isInteractive: false
+            )
             .frame(height: 240)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
@@ -5395,14 +5404,22 @@ private struct BatteryGauge: View {
     var value: Int?
 
     var body: some View {
-        Gauge(value: Double(value ?? 0), in: 0...100) {
-            Text("电量")
-        } currentValueLabel: {
-            Text(value.map { "\($0)" } ?? "--")
-                .font(.caption.weight(.bold))
+        ZStack {
+            Circle()
+                .stroke(Color.gray.opacity(0.25), lineWidth: 6)
+            Circle()
+                .trim(from: 0, to: CGFloat(max(0, min(100, value ?? 0))) / 100)
+                .stroke(gaugeColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text(value.map { "\($0)" } ?? "--")
+                    .font(.caption.weight(.bold))
+                Text("电量")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
         }
-        .gaugeStyle(.accessoryCircularCapacity)
-        .tint(gaugeColor)
+        .frame(width: 46, height: 46)
     }
 
     private var gaugeColor: Color {
@@ -5416,5 +5433,13 @@ private struct BatteryGauge: View {
 struct NinebotDashboardView_Previews: PreviewProvider {
     static var previews: some View {
         NinebotDashboardView(model: NinebotViewModel())
+    }
+}
+
+private struct DashboardScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

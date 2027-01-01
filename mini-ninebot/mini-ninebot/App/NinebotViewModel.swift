@@ -721,30 +721,45 @@ private enum AppleGeocodingError: LocalizedError {
 private struct AppleReverseGeocoder {
     func reverseGeocode(latitude: Double, longitude: Double) async throws -> String {
         let location = CLLocation(latitude: latitude, longitude: longitude)
-        guard let request = MKReverseGeocodingRequest(location: location) else {
-            throw AppleGeocodingError.invalidResponse
-        }
-        request.preferredLocale = Locale(identifier: "zh_CN")
-
-        let mapItems = try await request.mapItems
-        let address = Self.addressText(from: mapItems.first)
+        let placemarks = try await Self.geocode(location)
+        let address = Self.addressText(from: placemarks.first)
         guard !address.isEmpty else {
             throw AppleGeocodingError.invalidResponse
         }
         return address
     }
 
-    private static func addressText(from mapItem: MKMapItem?) -> String {
-        guard let mapItem else { return "" }
-        let candidates = [
-            mapItem.addressRepresentations?.fullAddress(includingRegion: true, singleLine: true),
-            mapItem.address?.fullAddress,
-            mapItem.address?.shortAddress,
-            mapItem.name
-        ]
+    private static func geocode(_ location: CLLocation) async throws -> [CLPlacemark] {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[CLPlacemark], Error>) in
+            CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_CN")) { placemarks, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: placemarks ?? [])
+                }
+            }
+        }
+    }
 
-        return candidates
+    private static func addressText(from placemark: CLPlacemark?) -> String {
+        guard let placemark else { return "" }
+        let region = [placemark.administrativeArea, placemark.locality, placemark.subLocality]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined()
+        let street = [placemark.thoroughfare, placemark.subThoroughfare]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined()
+        let candidates = [
+            placemark.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+            region + street,
+            region,
+            placemark.name
+        ]
+        return candidates
+            .compactMap { $0 }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? ""
     }
 }

@@ -40,6 +40,7 @@ struct ScreenCaptureProtectedView<Content: View, Placeholder: View>: UIViewContr
         )
     }
 
+    @available(iOS 16.0, *)
     func sizeThatFits(
         _ proposal: ProposedViewSize,
         uiViewController: CaptureProtectedHostingController<Content, Placeholder>,
@@ -86,6 +87,7 @@ final class CaptureProtectedHostingController<Content: View, Placeholder: View>:
         protectedContainer.isObscured = isObscured
     }
 
+    @available(iOS 16.0, *)
     func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
         let width = proposal.width ?? UIView.layoutFittingCompressedSize.width
         let height = proposal.height ?? UIView.layoutFittingCompressedSize.height

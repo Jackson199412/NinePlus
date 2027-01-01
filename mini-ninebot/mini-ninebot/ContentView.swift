@@ -21,41 +21,44 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            NavigationStack {
+            NavigationView {
                 NinebotDashboardView(model: model) {
                     selectedTab = .trips
                 }
-                    .navigationTitle("")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.hidden, for: .navigationBar)
-                    .toolbarBackground(.hidden, for: .navigationBar)
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarHidden(true)
             }
+            .navigationViewStyle(StackNavigationViewStyle())
             .tabItem {
                 Label("车控", systemImage: "dot.circle.and.cursorarrow")
             }
             .tag(NinebotRootTab.dashboard)
 
-            NavigationStack {
+            NavigationView {
                 NinebotTripsTabView(model: model)
             }
+            .navigationViewStyle(StackNavigationViewStyle())
             .tabItem {
                 Label("行程", systemImage: "road.lanes")
             }
             .tag(NinebotRootTab.trips)
 
-            NavigationStack {
+            NavigationView {
                 NinebotRecordingView(model: model)
             }
+            .navigationViewStyle(StackNavigationViewStyle())
             .tabItem {
                 Label("记录", systemImage: "gauge.with.dots.needle.67percent")
             }
             .tag(NinebotRootTab.recording)
 
-            NavigationStack {
+            NavigationView {
                 NinebotSettingsView(model: model)
                     .navigationTitle(model.hasLoginAccount ? "我的" : "")
-                    .toolbar(model.hasLoginAccount ? .visible : .hidden, for: .navigationBar)
+                    .navigationBarHidden(!model.hasLoginAccount)
             }
+            .navigationViewStyle(StackNavigationViewStyle())
             .tabItem {
                 Label("我的", systemImage: "person.crop.circle")
             }
@@ -67,7 +70,7 @@ struct ContentView: View {
             NinebotBackgroundTaskManager.scheduleRefresh()
             await model.refreshOnLaunchIfPossible()
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase) { newPhase in
             switch newPhase {
             case .active:
                 consumePendingAppRoute()
