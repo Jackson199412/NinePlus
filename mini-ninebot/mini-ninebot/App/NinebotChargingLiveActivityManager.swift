@@ -7,7 +7,7 @@ import ActivityKit
 enum NinebotChargingLiveActivityManager {
     static func startRemoteTokenObservation() {
         #if canImport(ActivityKit)
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         Task { @MainActor in
             NinebotChargingLiveActivityTokenObserver.shared.start()
         }
@@ -16,7 +16,7 @@ enum NinebotChargingLiveActivityManager {
 
     static func sync(with dashboard: NinebotDashboard) {
         #if canImport(ActivityKit)
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         Task {
             await NinebotChargingActivityController.sync(with: dashboard)
         }
@@ -25,7 +25,7 @@ enum NinebotChargingLiveActivityManager {
 }
 
 #if canImport(ActivityKit)
-@available(iOS 16.1, *)
+@available(iOS 16.2, *)
 private enum NinebotChargingActivityController {
     static func sync(with dashboard: NinebotDashboard) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -116,7 +116,7 @@ private enum NinebotChargingActivityController {
 
 }
 
-@available(iOS 16.1, *)
+@available(iOS 16.2, *)
 @MainActor
 private final class NinebotChargingLiveActivityTokenObserver {
     static let shared = NinebotChargingLiveActivityTokenObserver()

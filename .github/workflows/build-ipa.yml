@@ -11,7 +11,8 @@ on:
         options:
           - main
           - nine-proxy
-        default: main
+          - ios15
+        default: ios15
       bundle_id:
         description: "App Bundle ID（需唯一，建议改成你自己的，如 com.yourname.ninebotplus）"
         type: string
