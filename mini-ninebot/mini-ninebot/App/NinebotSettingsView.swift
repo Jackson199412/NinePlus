@@ -188,10 +188,9 @@ struct NinebotSettingsView: View {
             .padding(.bottom, 18)
         }
         .disabled(model.isLoading)
-        .scrollDismissesKeyboard(.interactively)
         .background(Color.teslaPageBackground.ignoresSafeArea())
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 if model.isLoading {
                     ProgressView()
                 }
@@ -314,11 +313,10 @@ private struct NinebotLoginPage: View {
                     }
                     .padding(.bottom, keyboardHeight > 0 ? 160 : 24)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: focusedField) { _, field in
+                .onChange(of: focusedField) { field in
                     scrollToFocusedField(field, using: scrollProxy)
                 }
-                .onChange(of: keyboardHeight) { _, height in
+                .onChange(of: keyboardHeight) { height in
                     guard height > 0 else { return }
                     scrollToFocusedField(focusedField, using: scrollProxy)
                 }
@@ -350,8 +348,6 @@ private struct NinebotLoginPage: View {
         .animation(.easeInOut(duration: 0.2), value: toastMessage)
         .sheet(isPresented: $isShowingConnectionSheet) {
             LoginConnectionSheet(model: model)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
         }
         .onDisappear {
             countdownTask?.cancel()
@@ -572,7 +568,7 @@ private struct LoginConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("连接设置")
@@ -638,7 +634,7 @@ private struct LoginConnectionSheet: View {
             .padding(20)
             .background(Color.teslaPageBackground)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("关闭") {
                         dismiss()
                     }
@@ -1981,7 +1977,7 @@ private func diagnosticsJSONString(_ value: JSONValue) -> String {
 
 struct NinebotSettingsView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationStack {
+        NavigationView {
             NinebotSettingsView(model: NinebotViewModel())
                 .navigationTitle("我的")
         }
