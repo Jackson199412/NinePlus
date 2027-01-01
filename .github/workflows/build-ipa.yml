@@ -75,17 +75,24 @@ jobs:
           import pathlib
 
           root = pathlib.Path("mini-ninebot")
-          bundle = os.environ["BUNDLE_ID"].strip()
-          group = os.environ["APP_GROUP"].strip()
-          if not bundle or not group:
-              raise SystemExit("bundle_id 与 app_group 不能为空")
+          old_bundle = "com.example.NineBotPlus"
+          old_group = "group.com.example.NineBotPlus"
+          raw_bundle = os.environ.get("BUNDLE_ID", "").strip()
+          raw_group = os.environ.get("APP_GROUP", "").strip()
+
+          # 留空或沿用占位默认值时不算错误：默认值原样保留，只改 bundle 时自动推导 App Group。
+          bundle = raw_bundle or old_bundle
+          if not raw_group or (raw_group == old_group and bundle != old_bundle):
+              group = "group." + bundle
+          else:
+              group = raw_group
           if not group.startswith("group."):
               raise SystemExit("app_group 必须以 group. 开头")
           if bundle.endswith(".NinebotWidgets"):
               raise SystemExit("bundle_id 请填主 App 的 ID（不要带 .NinebotWidgets 后缀）")
+          print(f"bundle_id = {bundle}")
+          print(f"app_group = {group}")
 
-          old_bundle = "com.example.NineBotPlus"
-          old_group = "group.com.example.NineBotPlus"
           exts = {".pbxproj", ".entitlements", ".plist", ".swift", ".xcconfig"}
           changed = []
           for path in sorted(root.rglob("*")):
@@ -106,8 +113,14 @@ jobs:
           print("patched files:")
           for item in changed:
               print("  " + item)
-          if len(changed) < 4:
-              raise SystemExit("未找到足够的占位标识符（main 应为 6 个文件，nine-proxy 为 4 个），仓库结构可能已变化")
+          if bundle == old_bundle and group == old_group:
+              print("inputs equal the placeholder defaults; keep repository identifiers as-is")
+          elif bundle != old_bundle and len(changed) < 4:
+              raise SystemExit(
+                  f"只改写了 {len(changed)} 个文件，少于预期（main 应为 6，nine-proxy 为 4），仓库结构可能已变化"
+              )
+          elif bundle == old_bundle and len(changed) < 2:
+              raise SystemExit(f"只改写了 {len(changed)} 个文件，片段不完整，仓库结构可能已变化")
           PY
           echo "---- verify ----"
           grep -rn "PRODUCT_BUNDLE_IDENTIFIER" mini-ninebot/mini-ninebot.xcodeproj/project.pbxproj | sort -u
