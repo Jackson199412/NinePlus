@@ -861,13 +861,13 @@ private struct LoginAgreementRow: View {
 
                 (
                     Text("我已阅读并同意 ")
-                        .foregroundStyle(Color.loginMuted)
+                        .foregroundColor(Color.loginMuted)
                     + Text("《用户协议》")
-                        .foregroundStyle(Color.loginAccent)
+                        .foregroundColor(Color.loginAccent)
                     + Text(" 和 ")
-                        .foregroundStyle(Color.loginMuted)
+                        .foregroundColor(Color.loginMuted)
                     + Text("《隐私政策》")
-                        .foregroundStyle(Color.loginAccent)
+                        .foregroundColor(Color.loginAccent)
                 )
                 .font(.caption.weight(.medium))
                 .lineLimit(2)
