@@ -143,6 +143,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY=""
+            SWIFT_OPTIMIZATION_LEVEL=-Onone
           )
           if [ -n "${DEPLOYMENT_TARGET}" ]; then
             args+=("IPHONEOS_DEPLOYMENT_TARGET=${DEPLOYMENT_TARGET}")
