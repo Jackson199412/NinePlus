@@ -137,7 +137,8 @@ jobs:
             -target mini-ninebot
             -configuration Release
             -sdk iphoneos
-            -derivedDataPath build
+            SYMROOT="$PWD/build"
+            OBJROOT="$PWD/build/Intermediates"
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY=""
@@ -151,10 +152,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "mini-ninebot.app" | head -1)
+          APP=$(find build -type d -name "mini-ninebot.app" | head -1)
           if [ -z "$APP" ]; then
             echo "未找到 mini-ninebot.app，构建产物如下："
-            find build -maxdepth 5 -name "*.app" -o -maxdepth 5 -name "*.appex" || true
+            find build -maxdepth 6 \( -name "*.app" -o -name "*.appex" \) || true
             exit 1
           fi
           echo "APP=$APP"

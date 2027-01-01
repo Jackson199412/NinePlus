@@ -62,7 +62,8 @@ args=(
   -target mini-ninebot
   -configuration Release
   -sdk iphoneos
-  -derivedDataPath build
+  SYMROOT="$PWD/build"
+  OBJROOT="$PWD/build/Intermediates"
   CODE_SIGNING_ALLOWED=NO
   CODE_SIGNING_REQUIRED=NO
   CODE_SIGN_IDENTITY=""
@@ -72,7 +73,7 @@ if [ -n "$DEPLOYMENT_TARGET" ]; then
 fi
 xcodebuild "${args[@]}" build
 
-APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'mini-ninebot.app' | head -1)"
+APP="$(find build -type d -name 'mini-ninebot.app' | head -1)"
 if [ -z "$APP" ]; then
   echo "未找到 mini-ninebot.app" >&2
   exit 1
